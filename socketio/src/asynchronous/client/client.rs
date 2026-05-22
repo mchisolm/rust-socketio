@@ -1,6 +1,6 @@
 use std::{ops::DerefMut, pin::Pin, sync::Arc};
 
-use backoff::{backoff::Backoff, ExponentialBackoffBuilder};
+use backon::{BackoffBuilder, ExponentialBuilder};
 use futures_util::{future::BoxFuture, stream, Stream, StreamExt};
 use log::{error, trace};
 use rand::{thread_rng, Rng};
@@ -203,9 +203,11 @@ impl Client {
 
                 if should_reconnect {
                     let mut reconnect_attempts = 0;
-                    let mut backoff = ExponentialBackoffBuilder::new()
-                        .with_initial_interval(Duration::from_millis(reconnect_delay_min))
-                        .with_max_interval(Duration::from_millis(reconnect_delay_max))
+                    let mut backoff_iter = ExponentialBuilder::default()
+                        .with_min_delay(Duration::from_millis(reconnect_delay_min))
+                        .with_max_delay(Duration::from_millis(reconnect_delay_max))
+                        .without_max_times()
+                        .with_jitter()
                         .build();
 
                     loop {
@@ -223,7 +225,7 @@ impl Client {
                             }
                             Err(e) => {
                                 trace!("Failed to reconnect: {e:?}");
-                                if let Some(delay) = backoff.next_backoff() {
+                                if let Some(delay) = backoff_iter.next() {
                                     let delay_ms = delay.as_millis();
                                     trace!("Waiting for {delay_ms}ms before reconnecting");
                                     sleep(delay).await;

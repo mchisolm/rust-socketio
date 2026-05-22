@@ -10,24 +10,24 @@ use crate::{
     Error,
 };
 pub(crate) use crate::{event::Event, payload::Payload};
-use backoff::ExponentialBackoff;
-use backoff::{backoff::Backoff, ExponentialBackoffBuilder};
+use backon::{BackoffBuilder, ExponentialBuilder};
 
 #[derive(Clone)]
 pub struct Client {
     builder: Arc<Mutex<ClientBuilder>>,
     client: Arc<RwLock<RawClient>>,
-    backoff: ExponentialBackoff,
+    backoff: ExponentialBuilder,
 }
 
 impl Client {
     pub(crate) fn new(builder: ClientBuilder) -> Result<Self> {
         let builder_clone = builder.clone();
         let client = builder_clone.connect_raw()?;
-        let backoff = ExponentialBackoffBuilder::new()
-            .with_initial_interval(Duration::from_millis(builder.reconnect_delay_min))
-            .with_max_interval(Duration::from_millis(builder.reconnect_delay_max))
-            .build();
+        let backoff = ExponentialBuilder::default()
+            .with_min_delay(Duration::from_millis(builder.reconnect_delay_min))
+            .with_max_delay(Duration::from_millis(builder.reconnect_delay_max))
+            .without_max_times()
+            .with_jitter();
 
         let s = Self {
             builder: Arc::new(Mutex::new(builder)),
@@ -173,6 +173,7 @@ impl Client {
         };
 
         if reconnect {
+            let mut backoff_iter = self.backoff.build();
             loop {
                 if let Some(max_reconnect_attempts) = max_reconnect_attempts {
                     reconnect_attempts += 1;
@@ -181,8 +182,8 @@ impl Client {
                     }
                 }
 
-                if let Some(backoff) = self.backoff.next_backoff() {
-                    std::thread::sleep(backoff);
+                if let Some(delay) = backoff_iter.next() {
+                    std::thread::sleep(delay);
                 }
 
                 if self.do_reconnect().is_ok() {

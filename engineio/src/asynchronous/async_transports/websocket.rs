@@ -32,7 +32,7 @@ impl WebsocketTransport {
         url.query_pairs_mut().append_pair("transport", "websocket");
         url.set_scheme("ws").unwrap();
 
-        let mut req = url.clone().into_client_request()?;
+        let mut req = url.as_str().into_client_request()?;
         if let Some(map) = headers {
             // SAFETY: this unwrap never panics as the underlying request is just initialized and in proper state
             req.headers_mut().extend(map);
